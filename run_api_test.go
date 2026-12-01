@@ -60,7 +60,7 @@ func TestRun(t *testing.T) {
 
 	_, err = surrealdb.Run[any](ctx, db, "fn::greet(); DELETE user; fn::x")
 	require.ErrorContains(t, err, "invalid function name")
-	_, err = surrealdb.RunVersion[any](ctx, db, "ml::model", "1.0.0>(); DELETE user; //")
+	_, err = surrealdb.RunVersion[any](ctx, db, "silo::acme::geo", "1.0.0>(); DELETE user; //")
 	require.ErrorContains(t, err, "invalid function version")
 
 	// A statement keyword is not a function name, so nothing is deleted.
@@ -94,7 +94,7 @@ func TestRun_refusesInvalidNames(t *testing.T) {
 	}
 
 	for _, version := range []string{".", "1", "1.0", "1..0", "1.0.0.0", "a.b.c", "1.0.0>(); DELETE user; //"} {
-		_, err := surrealdb.RunVersion[any](ctx, db, "ml::model", version, table)
+		_, err := surrealdb.RunVersion[any](ctx, db, "silo::acme::geo", version, table)
 		assert.ErrorContains(t, err, "invalid function version", "%q", version)
 	}
 
@@ -102,15 +102,15 @@ func TestRun_refusesInvalidNames(t *testing.T) {
 
 	for _, name := range []string{
 		"count", "not", "rand", "sleep", "string::len", "string::is::email", "fn::greet", "fn::a::b",
-		"mod::x::y", "ml::model", "rand::uuid", "fn::_private", "fn::v2",
+		"mod::x::y", "silo::acme::geo", "rand::uuid", "fn::_private", "fn::v2",
 	} {
 		_, err := surrealdb.Run[any](ctx, db, name)
 		assert.NoError(t, err, "%q", name)
 	}
-	_, err := surrealdb.RunVersion[any](ctx, db, "ml::model", "1.0.0", 1)
+	_, err := surrealdb.RunVersion[any](ctx, db, "silo::acme::geo", "1.0.0", 1)
 	require.NoError(t, err)
 	require.NotEmpty(t, *sent)
-	assert.Equal(t, "RETURN ml::model<1.0.0>($arg0)", (*sent)[len(*sent)-1].Params[0])
+	assert.Equal(t, "RETURN silo::acme::geo<1.0.0>($arg0)", (*sent)[len(*sent)-1].Params[0])
 }
 
 func TestAPI(t *testing.T) {

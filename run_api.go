@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	// A name is namespaced (string::len, fn::greet, ml::model) or one of the
+	// A name is namespaced (string::len, fn::greet, silo::acme::geo) or one of the
 	// built-ins without a namespace. A bare word would be parsed as whatever it
 	// names, so "DELETE" would send RETURN DELETE($arg0).
 	functionName    = regexp.MustCompile(`^(?:[a-zA-Z0-9_]+(?:::[a-zA-Z0-9_]+)+|count|not|rand|sleep)$`)
@@ -30,9 +30,12 @@ func Run[TResult any, S sendable](ctx context.Context, s S, name string, args ..
 	return RunVersion[TResult](ctx, s, name, "", args...)
 }
 
-// RunVersion calls a function, such as a machine learning model "ml::model",
-// at the given version, such as "1.0.0". An empty version is the same as
-// [Run].
+// RunVersion calls a function at the given version, in the form
+// "major.minor.patch". An example is the Surrealism package function
+// "silo::acme::geo" at "1.0.0", which is experimental and needs the Surrealism
+// capability on the server. A SurrealML model such as "ml::model" takes a
+// version too, but only on a server before SurrealDB 4.0, which removed
+// SurrealML. An empty version is the same as [Run].
 // S can be *DB, *Session, or *Transaction.
 func RunVersion[TResult any, S sendable](ctx context.Context, s S, name, version string, args ...any) (*TResult, error) {
 	if !functionName.MatchString(name) {
