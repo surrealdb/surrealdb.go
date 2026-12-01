@@ -143,6 +143,44 @@ func TestRecallWireIsCamelCase(t *testing.T) {
 	}
 }
 
+func TestSessionTurnsPagination(t *testing.T) {
+	var cs capture
+	srv := captureServer(t, `{"turns":[{"seq":101}]}`, &cs)
+	defer srv.Close()
+
+	ctx := context.Background()
+	sessions := newTestClient(t, srv).Sessions()
+	if _, err := sessions.Turns(ctx, "s/1"); err != nil {
+		t.Fatalf("Turns: %v", err)
+	}
+	if cs.query != "" {
+		t.Errorf("Turns query = %q, want empty", cs.query)
+	}
+
+	page, err := sessions.TurnsPage(ctx, "s/1", TurnsOptions{Offset: 100})
+	if err != nil {
+		t.Fatalf("TurnsPage with default limit: %v", err)
+	}
+	q := mustQuery(t, cs.query)
+	if q.Get("offset") != "100" || q.Has("limit") {
+		t.Errorf("query with default limit = %q", cs.query)
+	}
+	if len(page.Turns) != 1 || page.Turns[0].Seq != 101 {
+		t.Errorf("page = %+v", page)
+	}
+
+	if _, err := sessions.TurnsPage(ctx, "s/1", TurnsOptions{Limit: 25, Offset: 100}); err != nil {
+		t.Fatalf("TurnsPage with explicit limit: %v", err)
+	}
+	if cs.method != http.MethodGet || cs.path != "/api/v1/ctx-1/sessions/s/1/turns" {
+		t.Errorf("method/path = %s %s", cs.method, cs.path)
+	}
+	q = mustQuery(t, cs.query)
+	if q.Get("limit") != "25" || q.Get("offset") != "100" {
+		t.Errorf("query with explicit limit = %q", cs.query)
+	}
+}
+
 func TestDocumentsListQueryParams(t *testing.T) {
 	var cs capture
 	srv := captureServer(t, `{"documents":[{"id":"d1","status":"ready"}],"page":1,"pageSize":20,"total":1}`, &cs)
