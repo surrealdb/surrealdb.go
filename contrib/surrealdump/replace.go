@@ -95,16 +95,3 @@ func (r *replacement) discard() {
 		_ = os.Remove(r.file.Name())
 	}
 }
-
-// writeFileReplacing writes data to path by way of a replacement.
-func writeFileReplacing(path string, data []byte, perm os.FileMode) error {
-	r, err := createReplacement(path, perm)
-	if err != nil {
-		return err
-	}
-	defer r.discard()
-	if _, err := r.file.Write(data); err != nil {
-		return err
-	}
-	return r.commit()
-}

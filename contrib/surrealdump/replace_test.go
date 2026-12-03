@@ -86,3 +86,44 @@ func TestWriteDump_keepsModeAndWritesThroughSymlinks(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
 }
+
+func TestWriteDump_failedManifestPreparationKeepsTheLastGoodDump(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "backup.cbor")
+	d := &Dumper{namespace: "app", database: "main"}
+	require.NoError(t, d.writeDump(path, ManifestTypeFull, 0, dumpOf("a good dump", 7, nil)))
+
+	manifestPath := path + ".manifest.json"
+	manifest, err := os.ReadFile(manifestPath)
+	require.NoError(t, err)
+	manifestDir := t.TempDir()
+	target := filepath.Join(manifestDir, filepath.Base(manifestPath))
+	require.NoError(t, os.Rename(manifestPath, target))
+	require.NoError(t, os.Symlink(target, manifestPath))
+	require.NoError(t, os.Chmod(manifestDir, 0o500))
+	t.Cleanup(func() {
+		require.NoError(t, os.Chmod(manifestDir, 0o700))
+	})
+
+	probe, err := os.CreateTemp(manifestDir, "probe")
+	if err == nil {
+		require.NoError(t, probe.Close())
+		require.NoError(t, os.Remove(probe.Name()))
+		t.Skip("directory permissions do not prevent temporary file creation")
+	}
+	require.ErrorIs(t, err, os.ErrPermission)
+
+	err = d.writeDump(path, ManifestTypeFull, 0, dumpOf("a newer dump", 9, nil))
+	require.ErrorContains(t, err, "failed to write manifest")
+	require.ErrorIs(t, err, os.ErrPermission)
+
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "a good dump", string(got))
+	got, err = os.ReadFile(manifestPath)
+	require.NoError(t, err)
+	assert.Equal(t, manifest, got)
+	partials, err := filepath.Glob(filepath.Join(dir, ".*.partial"))
+	require.NoError(t, err)
+	assert.Empty(t, partials)
+}
