@@ -396,7 +396,7 @@ func (d *Dumper) Full(ctx context.Context, filePath string) error {
 func (d *Dumper) writeDump(filePath string, kind ManifestType, startVs uint64, dump func(io.Writer) (*uint64, error)) error {
 	startTime := time.Now()
 
-	out, err := createReplacement(filePath, 0o666)
+	out, err := createReplacement(filePath, 0o666, false)
 	if err != nil {
 		return fmt.Errorf("failed to create dump file: %w", err)
 	}
@@ -424,16 +424,27 @@ func (d *Dumper) writeDump(filePath string, kind ManifestType, startVs uint64, d
 		SHA256:            fmt.Sprintf("%x", hash.Sum(nil)),
 	}
 
-	manifestOut, err := prepareManifest(filePath, manifest)
+	manifestOut, err := prepareManifest(filePath, manifest, true)
 	if err != nil {
 		return fmt.Errorf("failed to write manifest: %w", err)
 	}
-	defer manifestOut.discard()
+	if manifestOut != nil {
+		defer manifestOut.discard()
+		if err := manifestOut.finish(); err != nil {
+			return fmt.Errorf("failed to write manifest: %w", err)
+		}
+	}
 
 	if err := out.commit(); err != nil {
 		return fmt.Errorf("failed to write dump file: %w", err)
 	}
-	if err := manifestOut.commit(); err != nil {
+	// Open direct destinations, such as pipes, only after committing the dump.
+	if manifestOut == nil {
+		err = WriteManifest(filePath, manifest)
+	} else {
+		err = manifestOut.publish()
+	}
+	if err != nil {
 		return fmt.Errorf("failed to write manifest: %w", err)
 	}
 

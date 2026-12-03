@@ -127,3 +127,17 @@ func TestWriteDump_failedManifestPreparationKeepsTheLastGoodDump(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, partials)
 }
+
+func TestWriteDump_commitsDumpBeforeOpeningNonRegularManifest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "backup.cbor")
+	d := &Dumper{namespace: "app", database: "main"}
+	require.NoError(t, os.WriteFile(path, []byte("old dump"), 0o600))
+	require.NoError(t, os.Mkdir(path+".manifest.json", 0o700))
+
+	err := d.writeDump(path, ManifestTypeFull, 0, dumpOf("new dump", 9, nil))
+	require.ErrorContains(t, err, "failed to write manifest")
+
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "new dump", string(got))
+}

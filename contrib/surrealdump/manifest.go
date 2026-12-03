@@ -87,7 +87,7 @@ func (m *Manifest) Validate() error {
 // WriteManifest writes a manifest file alongside the dump. It replaces the
 // manifest already there only once the new one is written in full.
 func WriteManifest(dumpPath string, manifest *Manifest) error {
-	out, err := prepareManifest(dumpPath, manifest)
+	out, err := prepareManifest(dumpPath, manifest, false)
 	if err != nil {
 		return err
 	}
@@ -95,14 +95,14 @@ func WriteManifest(dumpPath string, manifest *Manifest) error {
 	return out.commit()
 }
 
-func prepareManifest(dumpPath string, manifest *Manifest) (*replacement, error) {
+func prepareManifest(dumpPath string, manifest *Manifest, regularOnly bool) (*replacement, error) {
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal manifest: %w", err)
 	}
 
-	out, err := createReplacement(dumpPath+".manifest.json", 0o600)
-	if err != nil {
+	out, err := createReplacement(dumpPath+".manifest.json", 0o600, regularOnly)
+	if err != nil || out == nil {
 		return nil, err
 	}
 	if _, err := out.file.Write(data); err != nil {
