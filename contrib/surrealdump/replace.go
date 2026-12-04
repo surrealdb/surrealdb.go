@@ -25,8 +25,9 @@ type replacement struct {
 
 // createReplacement starts the file which replaces path. It gets path's
 // permissions when path exists, and otherwise perm, less the umask, as
-// os.OpenFile would give a new file.
-func createReplacement(path string, perm os.FileMode) (*replacement, error) {
+// os.OpenFile would give a new file. With regularOnly, a non-regular
+// target returns nil without opening the file.
+func createReplacement(path string, perm os.FileMode, regularOnly bool) (*replacement, error) {
 	target := path
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		target = resolved
@@ -34,6 +35,9 @@ func createReplacement(path string, perm os.FileMode) (*replacement, error) {
 	info, err := os.Stat(target)
 	switch {
 	case err == nil && !info.Mode().IsRegular():
+		if regularOnly {
+			return nil, nil
+		}
 		f, openErr := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 		if openErr != nil {
 			return nil, openErr
@@ -71,12 +75,22 @@ func (r *replacement) commit() error {
 		r.done = true
 		return r.file.Close()
 	}
+	if err := r.finish(); err != nil {
+		return err
+	}
+	return r.publish()
+}
+
+// finish flushes and closes a staged regular file before it can be published.
+func (r *replacement) finish() error {
 	if err := r.file.Sync(); err != nil {
 		return err
 	}
-	if err := r.file.Close(); err != nil {
-		return err
-	}
+	return r.file.Close()
+}
+
+// publish replaces the target with the finished temporary file.
+func (r *replacement) publish() error {
 	if err := os.Rename(r.file.Name(), r.target); err != nil {
 		return err
 	}
@@ -94,17 +108,4 @@ func (r *replacement) discard() {
 	if !r.direct {
 		_ = os.Remove(r.file.Name())
 	}
-}
-
-// writeFileReplacing writes data to path by way of a replacement.
-func writeFileReplacing(path string, data []byte, perm os.FileMode) error {
-	r, err := createReplacement(path, perm)
-	if err != nil {
-		return err
-	}
-	defer r.discard()
-	if _, err := r.file.Write(data); err != nil {
-		return err
-	}
-	return r.commit()
 }

@@ -383,8 +383,8 @@ func ReadUint64(r io.Reader) (uint64, error) {
 //	dumper := surrealdump.New(db, "myapp", "production")
 //	dumper.Full(ctx, "/path/to/dump.cbor")
 //
-// The dump replaces the file at filePath, and its manifest, only once it is
-// complete: a dump which fails leaves both as they were.
+// For regular files, the dump and manifest are written to temporary files
+// before either destination is replaced.
 func (d *Dumper) Full(ctx context.Context, filePath string) error {
 	// Full dumps start from 0
 	return d.writeDump(filePath, ManifestTypeFull, 0, func(w io.Writer) (*uint64, error) {
@@ -392,13 +392,11 @@ func (d *Dumper) Full(ctx context.Context, filePath string) error {
 	})
 }
 
-// writeDump writes a dump, and then its manifest, to filePath by way of a file
-// beside it, which replaces the file at filePath only once the whole dump is
-// written. A dump which fails so leaves the last good one in place.
+// writeDump prepares both replacements before committing the dump and manifest.
 func (d *Dumper) writeDump(filePath string, kind ManifestType, startVs uint64, dump func(io.Writer) (*uint64, error)) error {
 	startTime := time.Now()
 
-	out, err := createReplacement(filePath, 0o666)
+	out, err := createReplacement(filePath, 0o666, false)
 	if err != nil {
 		return fmt.Errorf("failed to create dump file: %w", err)
 	}
@@ -414,10 +412,6 @@ func (d *Dumper) writeDump(filePath string, kind ManifestType, startVs uint64, d
 	if err != nil {
 		return fmt.Errorf("failed to get file info: %w", err)
 	}
-	if err := out.commit(); err != nil {
-		return fmt.Errorf("failed to write dump file: %w", err)
-	}
-
 	manifest := &Manifest{
 		Filename:          filepath.Base(filePath),
 		Type:              kind,
@@ -430,7 +424,27 @@ func (d *Dumper) writeDump(filePath string, kind ManifestType, startVs uint64, d
 		SHA256:            fmt.Sprintf("%x", hash.Sum(nil)),
 	}
 
-	if err := WriteManifest(filePath, manifest); err != nil {
+	manifestOut, err := prepareManifest(filePath, manifest, true)
+	if err != nil {
+		return fmt.Errorf("failed to write manifest: %w", err)
+	}
+	if manifestOut != nil {
+		defer manifestOut.discard()
+		if err := manifestOut.finish(); err != nil {
+			return fmt.Errorf("failed to write manifest: %w", err)
+		}
+	}
+
+	if err := out.commit(); err != nil {
+		return fmt.Errorf("failed to write dump file: %w", err)
+	}
+	// Open direct destinations, such as pipes, only after committing the dump.
+	if manifestOut == nil {
+		err = WriteManifest(filePath, manifest)
+	} else {
+		err = manifestOut.publish()
+	}
+	if err != nil {
 		return fmt.Errorf("failed to write manifest: %w", err)
 	}
 
@@ -449,8 +463,7 @@ func (d *Dumper) writeDump(filePath string, kind ManifestType, startVs uint64, d
 //	dumper := surrealdump.New(db, "myapp", "production")
 //	dumper.Incremental(ctx, "/path/to/incremental.cbor", sinceVersionstamp)
 //
-// As with [Dumper.Full], a dump which fails leaves the file at filePath, and
-// its manifest, as they were.
+// As with [Dumper.Full], regular files are prepared before either is replaced.
 func (d *Dumper) Incremental(ctx context.Context, filePath string, sinceVersionstamp uint64) error {
 	return d.writeDump(filePath, ManifestTypeIncremental, sinceVersionstamp, func(w io.Writer) (*uint64, error) {
 		return d.incremental(ctx, w, sinceVersionstamp)
