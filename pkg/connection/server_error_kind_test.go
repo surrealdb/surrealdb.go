@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestKindHelpers_TopLevelKind exercises the Is* helpers that only check the
@@ -208,16 +209,31 @@ func TestIsTokenExpired_and_IsInvalidAuth_AreDistinct(t *testing.T) {
 	}
 
 	assert.True(t, IsTokenExpired(tokenExpired))
+	assert.True(t, IsTokenExpired(*tokenExpired))
 	assert.False(t, IsInvalidAuth(tokenExpired))
 
 	assert.True(t, IsInvalidAuth(invalidAuth))
 	assert.False(t, IsTokenExpired(invalidAuth))
 }
 
-// TestKindHelpers_ServerErrorValue confirms the helpers also work when the
-// *ServerError is reached indirectly (e.g. as the Cause of an outer
-// ServerError), matching the cause-chain traversal already exercised in
-// wire_error_test.go.
+func TestExtractedServerError(t *testing.T) {
+	errUnrelated := errors.New("unrelated")
+	rpcErr := NewStatementError("missing", KindNotFound, nil)
+	var value ServerError
+	var pointer *ServerError
+	require.ErrorAs(t, rpcErr, &value)
+	require.ErrorAs(t, rpcErr, &pointer)
+	require.NotNil(t, pointer)
+
+	assert.NoError(t, errors.Unwrap(value))
+	assert.NoError(t, errors.Unwrap(pointer))
+	for _, err := range []error{value, pointer, &wrapError{err: value}, &wrapError{err: pointer}} {
+		assert.NotErrorIs(t, err, errUnrelated)
+		assert.True(t, IsNotFound(err))
+		assert.False(t, IsTransactionConflict(err))
+	}
+}
+
 func TestKindHelpers_ServerErrorValue(t *testing.T) {
 	outer := &ServerError{
 		Kind:    KindInternal,
@@ -229,6 +245,10 @@ func TestKindHelpers_ServerErrorValue(t *testing.T) {
 		},
 	}
 
-	assert.False(t, IsTransactionConflict(outer), "outer error itself is Internal, not Query")
+	for _, err := range []error{outer, *outer, &wrapError{err: *outer}} {
+		assert.False(t, IsTransactionConflict(err), "check the outer error before its cause")
+		assert.ErrorIs(t, err, outer.Cause)
+	}
 	assert.True(t, IsTransactionConflict(errors.Unwrap(outer)), "unwrapped cause is the TransactionConflict")
+	assert.True(t, IsTransactionConflict(*outer.Cause))
 }
