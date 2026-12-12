@@ -47,12 +47,11 @@ const (
 	detailKindLiveQueryNotSupported = "LiveQueryNotSupported"
 )
 
-// hasKind reports whether err unwraps (via errors.As) to a *ServerError with
-// the given top-level Kind. Returns false for nil, for errors that aren't
-// (or don't wrap) a *ServerError, and for a *ServerError with a different
-// Kind.
+// hasKind checks the first ServerError in the chain. Use a value target here
+// and in the detail checks: (*ServerError).As can supply a value, whereas
+// a pointer target would skip a ServerError value and match its cause.
 func hasKind(err error, kind string) bool {
-	var se *ServerError
+	var se ServerError
 	if !errors.As(err, &se) {
 		return false
 	}
@@ -84,10 +83,10 @@ func nestedDetails(details any) any {
 	return m["details"]
 }
 
-// hasDetailKind reports whether err is a *ServerError whose top-level Kind is
+// hasDetailKind reports whether err is a ServerError whose top-level Kind is
 // kind and whose Details map has the nested "kind" equal to detailKind.
 func hasDetailKind(err error, kind, wantDetailKind string) bool {
-	var se *ServerError
+	var se ServerError
 	if !errors.As(err, &se) {
 		return false
 	}
@@ -98,12 +97,12 @@ func hasDetailKind(err error, kind, wantDetailKind string) bool {
 	return ok && got == wantDetailKind
 }
 
-// hasAuthDetailKind reports whether err is a *ServerError with Kind
+// hasAuthDetailKind reports whether err is a ServerError with Kind
 // "NotAllowed" whose Details is shaped like
 // { "kind": "Auth", "details": { "kind": wantAuthKind } }, i.e. an IAM/auth
 // failure of the given sub-kind.
 func hasAuthDetailKind(err error, wantAuthKind string) bool {
-	var se *ServerError
+	var se ServerError
 	if !errors.As(err, &se) {
 		return false
 	}

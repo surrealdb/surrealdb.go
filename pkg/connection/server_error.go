@@ -65,5 +65,8 @@ func (e *ServerError) As(err any) bool {
 // errors.Unwrap(), errors.Is(), and errors.As() to traverse the
 // server error cause chain.
 func (e ServerError) Unwrap() error {
+	if e.Cause == nil {
+		return nil
+	}
 	return e.Cause
 }
